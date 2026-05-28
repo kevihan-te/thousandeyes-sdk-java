@@ -3,13 +3,25 @@ on:
   workflow_dispatch:
     inputs:
       releaseVersion:
-        description: 'The target version you want to update and release'
+        description: 'The target version you want to update and release (semver, e.g. 1.2.3)'
         required: true
+
+permissions:
+  contents: write
 
 jobs:
   publish-release:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_VERSION: ${{ github.event.inputs.releaseVersion }}
     steps:
+      - name: Validate release version
+        run: |
+          if [[ ! "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid release version: $RELEASE_VERSION (expected semver, e.g. 1.2.3)"
+            exit 1
+          fi
+
       - name: Checkout latest code
         uses: actions/checkout@v4
 
@@ -21,20 +33,20 @@ jobs:
 
       - name: Upgrade the version number in the gradle.properties
         run: |
-          echo "Releasing the target version: ${{ github.event.inputs.releaseVersion }}"
-          sed -i "s|^\(version=\).*|\1${{ github.event.inputs.releaseVersion }}|" gradle.properties
+          echo "Releasing the target version: ${RELEASE_VERSION}"
+          sed -i "s|^\(version=\).*|\1${RELEASE_VERSION}|" gradle.properties
 
       - name: Add tag and push to the repository
         run: |
           git config user.name "API Team"
           git config user.email "api-team@thousandeyes.com"
 
-          git add .
-          git commit -m "[GitHub Bot] Released ${{ github.event.inputs.releaseVersion }} SDK"
+          git add gradle.properties
+          git commit -m "[GitHub Bot] Released ${RELEASE_VERSION} SDK"
           git push origin
 
-          git tag ${{ github.event.inputs.releaseVersion }}
-          git push origin ${{ github.event.inputs.releaseVersion }}
+          git tag "${RELEASE_VERSION}"
+          git push origin "${RELEASE_VERSION}"
 
       - name: Publish artifact
         env:
@@ -44,6 +56,6 @@ jobs:
           ORG_GRADLE_PROJECT_signingInMemoryKeyId: ${{ secrets.ORG_GRADLE_PROJECT_SIGNINGKEYID }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.ORG_GRADLE_PROJECT_SIGNINGPASSWORD }}
         run: |
-          echo "New version: ${{ github.event.inputs.releaseVersion }}"
+          echo "New version: ${RELEASE_VERSION}"
           echo "Github username: ${GITHUB_ACTOR}"
-          gradle -Pversion=${{ github.event.inputs.releaseVersion }} publishMavenPublicationToMavenCentralRepository --parallel
+          gradle -Pversion="${RELEASE_VERSION}" publishMavenPublicationToMavenCentralRepository --parallel
